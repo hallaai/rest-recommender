@@ -250,8 +250,12 @@ Candidates pooled from six retrieval sources, re-ranked with ~40 features per (u
 | LightGBM pointwise (logloss) | 0.339 | 0.195 | 62% | 0.083 | 60 s |
 
 **What is DCNv2?** *Deep & Cross Network v2* — the neural challenger to the gradient-boosted
-trees (`recsys/eval/dcn.py`). It scores a (request, dish) feature row through **two parallel
-branches** that are concatenated into one prediction head:
+trees, written in **Python / PyTorch** (`recsys/eval/dcn.py`). It is a **Stage-2 re-ranker**: it
+does **not** retrieve or generate candidates (Stage 1 does that) — it only re-scores the ~100
+pooled candidates per request. It also runs **in offline evaluation only**; the deployed pipeline
+re-ranks with LightGBM (listwise, `LIVE_LOSS` in `pipeline_serve.py`), so DCNv2 is never in the
+live serve path and is not installed in the cloud image. It scores a (request, dish) feature row
+through **two parallel branches** concatenated into one prediction head:
 
 - a **cross network** (3 layers) — each layer computes `x₀ ⊙ (W·xₗ + b) + xₗ`, which learns
   *explicit, bounded-degree feature interactions* (products like distance × is-dinner × cuisine)
