@@ -45,7 +45,44 @@ There are two ways to run the app, and they are deliberately different:
 
 The cloud image (`webapp/Dockerfile`) is the limited path: small, fast to boot, no Gemini spend,
 and it makes no startup writes to the database. See [DEPLOY_AZURE.md](webapp/DEPLOY_AZURE.md) for
-the one-command Azure Container Apps deploy from this repo.
+the full Azure Container Apps deploy from this repo.
+
+### Live demo & redeploy
+
+The limited image runs on Azure Container Apps:
+
+- **URL:** https://food-recs-lab.orangesand-d6cb0cef.westeurope.azurecontainerapps.io
+- **Login:** `admin` / the `APP_PASSWORD` in `webapp/.env` (the gate withholds every page and API
+  from unauthenticated callers). First load warms the models for tens of seconds, then it is fast.
+
+**Redeploy after a code or data change** (from `webapp/`, logged into `az`):
+
+```bash
+# 1. build the new image in Azure (no local Docker needed) — on Windows add --no-logs to dodge a
+#    cosmetic cp1252 crash in the az log streamer; check status with `az acr task list-runs`.
+az acr build --registry acrfoodrecs93505 --image food-recs-lab:latest --no-logs .
+
+# 2. roll it out (new revision, 100% traffic)
+az containerapp update -n food-recs-lab -g rg-food-recs \
+  --image acrfoodrecs93505.azurecr.io/food-recs-lab:latest
+```
+
+| Thing | Value |
+|---|---|
+| Resource group | `rg-food-recs` (westeurope) |
+| Container Apps env | `env-food-recs` |
+| Registry (ACR) | `acrfoodrecs93505` |
+| App | `food-recs-lab` (external ingress, port 8000, min-replicas 1) |
+| Secrets (never in git/image) | `DATABASE_URL`, `APP_USERNAME`, `APP_PASSWORD`, `GEMINI_API_KEY` as Container App secret refs |
+| Liveness probe | `GET /healthz` (unauthenticated, no DB touch) |
+
+To change a secret (e.g. after rotating a key):
+`az containerapp secret set -n food-recs-lab -g rg-food-recs --secrets gemini-api-key='<new>'`
+then `az containerapp update -n food-recs-lab -g rg-food-recs` to roll a revision that picks it up.
+
+Deployment is **not** wired to GitHub Actions (the `gh` CLI is not installed locally, so the
+`az containerapp up --repo` path was not used); GitHub holds the code, and redeploys are the two
+commands above.
 
 To evaluate the recommendation algorithms (powers the Compare and Costs pages):
 
@@ -211,6 +248,25 @@ Candidates pooled from six retrieval sources, re-ranked with ~40 features per (u
 | LightGBM listwise (rank_xendcg) | 0.397 | 0.257 | 73% | 0.071 | **29 s** |
 | DCNv2 (neural) | 0.396 | 0.234 | 72% | 0.063 | 100 s |
 | LightGBM pointwise (logloss) | 0.339 | 0.195 | 62% | 0.083 | 60 s |
+
+**What is DCNv2?** *Deep & Cross Network v2* — the neural challenger to the gradient-boosted
+trees (`recsys/eval/dcn.py`). It scores a (request, dish) feature row through **two parallel
+branches** that are concatenated into one prediction head:
+
+- a **cross network** (3 layers) — each layer computes `x₀ ⊙ (W·xₗ + b) + xₗ`, which learns
+  *explicit, bounded-degree feature interactions* (products like distance × is-dinner × cuisine)
+  automatically, without hand-crafting them. This is the "Cross" half and the signature of DCN;
+- a **deep MLP** (128 → 64, ReLU) for everything else — the "Deep" half.
+
+It is trained like-for-like with the pointwise ranker: the same ~40 tabular features and the same
+binary label (ordered = 1), `BCEWithLogitsLoss` with `pos_weight` for class imbalance, Adam, 8
+epochs, CPU. The point of including it is to answer honestly — *do a neural model's learned
+interactions beat trees on these tabular ranking features?* Here they do not (0.396 vs 0.402) at
+3.4× the training cost, which is itself a useful, reportable result.
+
+> **Local results deck:** [`webapp/docs/results-presentation.html`](webapp/docs/results-presentation.html)
+> is a self-contained slide deck of these results (retrieval, the pipeline, DCNv2 vs LightGBM, ANN,
+> scaling). Open it offline in any browser — numbers are inlined from `artifacts/*.json`.
 
 **Business findings (do you even need the complex pipeline?):**
 - **The fused pipeline (0.40) beats the best single retriever (buy-again 0.27) by ~48%.** Pooling +

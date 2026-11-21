@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Food Recs Lab — Results</title>
+<meta name="description" content="A local, offline slide deck of the Food Recs Lab results: retrieval baselines, the two-stage pipeline, DCNv2 vs LightGBM, ANN, scaling and cost.">
+<style>
+  :root {
+    --bg:#0f1115; --panel:#171a21; --panel2:#1e222b; --ink:#e8eaed; --muted:#9aa3b2;
+    --line:#2a2f3a; --accent:#4f8cff; --good:#38b26b; --warn:#e0a63c; --bad:#e2574c;
+    --bar:#3a4252; --maxw:960px;
+  }
+  :root:not([data-theme="light"]) {}
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) {
+      --bg:#f6f7f9; --panel:#ffffff; --panel2:#f0f2f6; --ink:#1a1d23; --muted:#5b6472;
+      --line:#e2e6ee; --bar:#d7deea;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg:#0f1115; --panel:#171a21; --panel2:#1e222b; --ink:#e8eaed; --muted:#9aa3b2;
+    --line:#2a2f3a; --bar:#3a4252;
+  }
+  * { box-sizing:border-box; }
+  html,body { margin:0; background:var(--bg); color:var(--ink);
+    font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+  .wrap { max-width:var(--maxw); margin:0 auto; padding:16px; }
+  .slide { background:var(--panel); border:1px solid var(--line); border-radius:14px;
+    padding:28px 28px 32px; margin:18px 0; }
+  h1 { font-size:1.9rem; margin:.1em 0 .2em; letter-spacing:-.01em; }
+  h2 { font-size:1.35rem; margin:.1em 0 .6em; letter-spacing:-.01em; }
+  .kicker { color:var(--accent); font-weight:700; font-size:.78rem; letter-spacing:.08em;
+    text-transform:uppercase; margin-bottom:.4em; }
+  p { color:var(--ink); } .muted { color:var(--muted); }
+  .lead { font-size:1.08rem; }
+  ul { padding-left:1.15em; } li { margin:.3em 0; }
+  .grid { display:grid; gap:14px; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); }
+  .tile { background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .tile .n { font-size:1.9rem; font-weight:800; letter-spacing:-.02em; }
+  .tile .l { color:var(--muted); font-size:.85rem; }
+  table { border-collapse:collapse; width:100%; font-size:.92rem; }
+  th,td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:600; font-size:.8rem; text-transform:uppercase; letter-spacing:.04em; }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .bar { position:relative; height:22px; background:var(--bar); border-radius:5px; overflow:hidden; min-width:60px; }
+  .bar > span { position:absolute; inset:0 auto 0 0; background:var(--accent); border-radius:5px; }
+  .bar.good > span { background:var(--good); }
+  .row-bar { display:grid; grid-template-columns:130px 1fr 54px; gap:10px; align-items:center; margin:5px 0; font-size:.9rem; }
+  .row-bar .lbl { color:var(--ink); } .row-bar .val { text-align:right; font-variant-numeric:tabular-nums; color:var(--muted); }
+  .pill { display:inline-block; padding:2px 9px; border-radius:999px; font-size:.78rem; font-weight:600; }
+  .pill.good { background:color-mix(in srgb,var(--good) 20%,transparent); color:var(--good); }
+  .pill.warn { background:color-mix(in srgb,var(--warn) 22%,transparent); color:var(--warn); }
+  .pill.bad  { background:color-mix(in srgb,var(--bad) 20%,transparent); color:var(--bad); }
+  .two { display:grid; gap:20px; grid-template-columns:1fr 1fr; }
+  @media (max-width:640px){ .two { grid-template-columns:1fr; } }
+  code { background:var(--panel2); padding:1px 6px; border-radius:5px; font-size:.86em; }
+  .nav { position:sticky; top:0; z-index:5; background:color-mix(in srgb,var(--bg) 86%,transparent);
+    backdrop-filter:blur(6px); border-bottom:1px solid var(--line); }
+  .nav .wrap { display:flex; gap:12px; align-items:center; padding:10px 16px; flex-wrap:wrap; }
+  .nav b { font-size:.95rem; } .nav .sp { flex:1; }
+  .nav a, .nav button { color:var(--muted); text-decoration:none; font-size:.82rem; background:none;
+    border:1px solid var(--line); border-radius:7px; padding:4px 9px; cursor:pointer; }
+  .nav a:hover, .nav button:hover { color:var(--ink); border-color:var(--accent); }
+  .foot { color:var(--muted); font-size:.82rem; text-align:center; padding:10px 0 30px; }
+  .em { color:var(--accent); font-weight:700; }
+</style>
+</head>
+<body>
+<div class="nav"><div class="wrap">
+  <b>Food Recs Lab — Results</b>
+  <span class="sp"></span>
+  <a href="#overview">Overview</a><a href="#retrieval">Retrieval</a><a href="#pipeline">Pipeline</a>
+  <a href="#dcn">DCNv2</a><a href="#ann">ANN</a><a href="#scaling">Scaling</a><a href="#takeaways">Takeaways</a>
+  <button id="theme">◐ theme</button>
+</div></div>
+
+<div class="wrap">
+
+  <section class="slide" id="overview">
+    <div class="kicker">Food-delivery recommendations · Barcelona + Madrid</div>
+    <h1>Showing each user the 5 dishes that fit one phone screen</h1>
+    <p class="lead muted">A two-stage recommender over a synthetic but realistic world. Every number
+      below is <span class="em">true demand</span> from a hidden simulator the models never read —
+      with user-level bootstrap confidence intervals — not a click proxy.</p>
+    <div class="grid" style="margin-top:18px">
+      <div class="tile"><div class="n">6,000</div><div class="l">users (25% cold-start)</div></div>
+      <div class="tile"><div class="n">8,916</div><div class="l">dishes, 400 restaurants</div></div>
+      <div class="tile"><div class="n">95,681</div><div class="l">orders, 6 months</div></div>
+      <div class="tile"><div class="n">22,141</div><div class="l">October eval requests</div></div>
+    </div>
+  </section>
+
+  <section class="slide" id="retrieval">
+    <div class="kicker">Stage 1 — retrieval baselines, measured on their own</div>
+    <h2>No single source is enough</h2>
+    <p class="muted">True demand captured@5 over 22,141 October requests. Buy-again leads overall — but
+      only for users with history; it collapses to ~0 for the cold-start quarter.</p>
+    <div id="retrieval-bars" style="margin-top:14px"></div>
+  </section>
+
+  <section class="slide" id="pipeline">
+    <div class="kicker">Stage 2 — pool six sources, then re-rank</div>
+    <h2>Fusion beats any single method by ~48%</h2>
+    <div class="two">
+      <div>
+        <div class="grid" style="grid-template-columns:1fr 1fr">
+          <div class="tile"><div class="n" style="color:var(--good)">0.40</div><div class="l">fused pipeline demand@5</div></div>
+          <div class="tile"><div class="n">0.27</div><div class="l">best single retriever (buy-again)</div></div>
+        </div>
+        <p class="muted" style="margin-top:14px">The ranker weighs hard and soft signals side by side:
+          <code>distance_km</code>, <code>retr_content</code> (embedding score),
+          <code>retr_geo_pop</code>, <code>retr_als</code>, price, recency. ANN never decides alone —
+          a perfect description match 8&nbsp;km away at a closed restaurant is filtered or ranked down.</p>
+      </div>
+      <div>
+        <table id="pipe-table"><thead><tr>
+          <th>Ranker</th><th class="num">Demand@5</th><th class="num">NDCG@5</th>
+          <th class="num">Cold</th><th class="num">Train</th>
+        </tr></thead><tbody></tbody></table>
+        <p class="muted" style="font-size:.84rem;margin-top:8px">3,000 October requests.
+          <span class="pill good">listwise ships</span> tied on quality, half the train time.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide" id="dcn">
+    <div class="kicker">The neural challenger — answered honestly</div>
+    <h2>What is DCNv2, and does it beat the trees?</h2>
+    <div class="two">
+      <div>
+        <p><b>Deep &amp; Cross Network v2</b> — a neural ranker with two parallel branches,
+          concatenated into one prediction head:</p>
+        <ul>
+          <li><b>Cross network</b> (3 layers): each layer computes
+            <code>x₀ ⊙ (W·xₗ + b) + xₗ</code>, learning <i>explicit, bounded-degree feature
+            interactions</i> (distance × is-dinner × cuisine) with no hand-crafting.</li>
+          <li><b>Deep MLP</b> (128 → 64, ReLU) for everything else.</li>
+        </ul>
+        <p class="muted">Trained like-for-like with the pointwise ranker: same ~40 tabular features,
+          binary label (ordered = 1), <code>BCEWithLogitsLoss</code> + <code>pos_weight</code>, Adam,
+          8 epochs, CPU.</p>
+      </div>
+      <div>
+        <div class="tile" style="text-align:center">
+          <div class="l">DCNv2 vs best LightGBM</div>
+          <div class="n"><span style="color:var(--bad)">0.396</span>
+            <span class="muted" style="font-size:1rem">vs</span>
+            <span style="color:var(--good)">0.402</span></div>
+          <div class="l">demand@5 — trees win</div>
+        </div>
+        <div class="tile" style="text-align:center;margin-top:12px">
+          <div class="n" style="color:var(--warn)">3.4×</div>
+          <div class="l">more training cost, for no gain</div>
+        </div>
+        <p class="muted" style="font-size:.86rem;margin-top:12px"><b>The finding is the point:</b> on
+          these tabular ranking features, gradient-boosted trees beat the neural model — a useful,
+          reportable negative result, not a failure to hide.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide" id="ann">
+    <div class="kicker">Candidate retrieval at scale — pgvector</div>
+    <h2>Approximate search: recall vs latency</h2>
+    <p class="muted">Gemini embeddings, 768-d, 8,916 dishes, recall@20 vs an exact scan.</p>
+    <table id="ann-table" style="margin-top:12px"><thead><tr>
+      <th>Strategy</th><th class="num">Recall@20</th><th class="num">p95 latency</th>
+    </tr></thead><tbody></tbody></table>
+    <p class="muted" style="font-size:.84rem;margin-top:8px">HNSW trades a few points of recall for
+      speed; the lab benchmarks the trade so the operating point is a choice, not an accident.</p>
+  </section>
+
+  <section class="slide" id="scaling">
+    <div class="kicker">Does it hold up 60× larger?</div>
+    <h2>Cost &amp; latency projection</h2>
+    <table id="scale-table"><thead><tr>
+      <th>Scenario</th><th class="num">Dishes</th><th class="num">Train</th>
+      <th class="num">Serve/req</th><th class="num">Vectors</th>
+    </tr></thead><tbody></tbody></table>
+    <p class="muted" style="font-size:.86rem;margin-top:10px">Serve latency stays ~10&nbsp;ms per request
+      from demo to a 535k-dish marketplace; training and vector memory grow with the catalogue, both
+      bounded and cheap. Plus: a Thompson-sampling bandit for cold-start exploration, and an
+      LLM-rerank experiment that <span class="pill bad">−45%</span> here — isolating when an LLM step
+      does <i>not</i> help.</p>
+  </section>
+
+  <section class="slide" id="takeaways">
+    <div class="kicker">What to tell the business</div>
+    <h2>Takeaways</h2>
+    <ul class="lead">
+      <li><b>Fusion earns its keep</b> — +48% over the best single method, mostly on the 25% cold-start
+        users and travellers where simple methods score ~0.</li>
+      <li><b>Ship the listwise LightGBM</b> — tied on quality with pairwise, half the training time;
+        the neural ranker is not worth its 3.4× cost here.</li>
+      <li><b>But the baseline is strong</b> — buy-again alone reaches 77% of best for users with history.
+        Whether the cold-start segment justifies the complexity is the real decision, and the lab
+        quantifies both sides.</li>
+      <li><b>Honest by construction</b> — true demand from a hidden simulator, confidence intervals,
+        segment breakdowns, and a cost lens in USD per million recommendations.</li>
+    </ul>
+    <p class="muted" style="margin-top:14px">Live demo:
+      <code>food-recs-lab.orangesand-d6cb0cef.westeurope.azurecontainerapps.io</code></p>
+  </section>
+
+  <div class="foot">Generated from <code>artifacts/*.json</code> · open this file offline in any browser ·
+    press <b>T</b> to toggle theme</div>
+</div>
+
+<script>
+// All data inlined from the eval artifacts (leaderboard, ranking, ann, scaling, gemini_rerank).
+const DATA = {
+  retrieval: [
+    {name:"buy_again",demand:0.274},{name:"content_gemini",demand:0.231},{name:"content_bge",demand:0.224},
+    {name:"content_tfidf",demand:0.216},{name:"als",demand:0.200},{name:"two_tower",demand:0.179},
+    {name:"item_item",demand:0.153},{name:"ease",demand:0.097},{name:"geo_time_pop",demand:0.065},
+    {name:"popularity",demand:0.063},{name:"random",demand:0.010}
+  ],
+  pipelines: [
+    {name:"LightGBM pairwise (LambdaRank)",demand:0.402,ndcg:0.258,cold:0.075,train:69,ship:false},
+    {name:"LightGBM listwise (rank_xendcg)",demand:0.397,ndcg:0.257,cold:0.071,train:29,ship:true},
+    {name:"DCNv2 (neural)",demand:0.396,ndcg:0.234,cold:0.063,train:100,ship:false},
+    {name:"LightGBM pointwise (logloss)",demand:0.339,ndcg:0.195,cold:0.083,train:60,ship:false}
+  ],
+  ann: [
+    {name:"exact (scan)",recall:0.983,p95:782},{name:"HNSW ef_search=20",recall:0.907,p95:749},
+    {name:"HNSW ef_search=40",recall:0.951,p95:686},{name:"HNSW ef_search=80",recall:0.972,p95:668},
+    {name:"HNSW ef_search=160",recall:0.978,p95:698},{name:"IVFFlat probes=1",recall:0.951,p95:648},
+    {name:"IVFFlat probes=4",recall:0.833,p95:538},{name:"IVFFlat probes=10",recall:0.930,p95:560},
+    {name:"IVFFlat probes=20",recall:0.951,p95:657}
+  ],
+  scaling: [
+    {scenario:"demo (measured)",items:8916,train:29,serve:9.8,vec:27},
+    {scenario:"city launch",items:26748,train:147,serve:10.1,vec:82},
+    {scenario:"national",items:106992,train:881,serve:10.6,vec:329},
+    {scenario:"marketplace",items:534960,train:2936,serve:11.1,vec:1644}
+  ]
+};
+const fmt = (n,d=0)=> n.toLocaleString(undefined,{minimumFractionDigits:d,maximumFractionDigits:d});
+
+// retrieval bars
+(function(){
+  const max = Math.max(...DATA.retrieval.map(r=>r.demand));
+  const el = document.getElementById('retrieval-bars');
+  el.innerHTML = DATA.retrieval.map(r=>{
+    const w = (r.demand/max*100).toFixed(1);
+    const good = r.name==="buy_again";
+    return `<div class="row-bar"><span class="lbl">${r.name}</span>
+      <span class="bar ${good?'good':''}"><span style="width:${w}%"></span></span>
+      <span class="val">${r.demand.toFixed(3)}</span></div>`;
+  }).join('');
+})();
+// pipeline table
+(function(){
+  const tb = document.querySelector('#pipe-table tbody');
+  const best = Math.max(...DATA.pipelines.map(p=>p.demand));
+  tb.innerHTML = DATA.pipelines.map(p=>{
+    const col = p.demand===best?'color:var(--good);font-weight:700':'';
+    const ship = p.ship?' <span class="pill good">ship</span>':'';
+    return `<tr><td>${p.name}${ship}</td><td class="num" style="${col}">${p.demand.toFixed(3)}</td>
+      <td class="num">${p.ndcg.toFixed(3)}</td><td class="num">${p.cold.toFixed(3)}</td>
+      <td class="num">${p.train}s</td></tr>`;
+  }).join('');
+})();
+// ann table
+(function(){
+  const tb = document.querySelector('#ann-table tbody');
+  tb.innerHTML = DATA.ann.map(a=>{
+    const c = a.recall>=0.97?'var(--good)':a.recall>=0.9?'var(--warn)':'var(--bad)';
+    return `<tr><td>${a.name}</td><td class="num" style="color:${c}">${a.recall.toFixed(3)}</td>
+      <td class="num">${a.p95} ms</td></tr>`;
+  }).join('');
+})();
+// scaling table
+(function(){
+  const tb = document.querySelector('#scale-table tbody');
+  tb.innerHTML = DATA.scaling.map(s=>
+    `<tr><td>${s.scenario}</td><td class="num">${fmt(s.items)}</td>
+     <td class="num">${s.train}s</td><td class="num">${s.serve.toFixed(1)} ms</td>
+     <td class="num">${s.vec} MB</td></tr>`).join('');
+})();
+// theme toggle
+(function(){
+  const root=document.documentElement;
+  function cur(){ try{return localStorage.getItem('deckTheme')}catch(e){return null} }
+  if(cur()) root.setAttribute('data-theme',cur());
+  function toggle(){
+    const now = root.getAttribute('data-theme')==='light'?'dark':'light';
+    root.setAttribute('data-theme',now);
+    try{localStorage.setItem('deckTheme',now)}catch(e){}
+  }
+  document.getElementById('theme').onclick=toggle;
+  document.addEventListener('keydown',e=>{ if(e.key==='t'||e.key==='T') toggle(); });
+})();
+</script>
+</body>
+</html>
