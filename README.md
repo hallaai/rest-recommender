@@ -249,6 +249,18 @@ Candidates pooled from six retrieval sources, re-ranked with ~40 features per (u
 | DCNv2 (neural) | 0.396 | 0.234 | 72% | 0.063 | 100 s |
 | LightGBM pointwise (logloss) | 0.339 | 0.195 | 62% | 0.083 | 60 s |
 
+![Pipeline: six retrieval sources, about 100 candidates, LightGBM re-ranking, top 5](docs/figures/pipeline.png)
+
+*The two stages. Retrieval proposes about 100 dishes; LightGBM orders them. The diagram is schematic, no numbers.*
+
+![Demand@5 by ranker](docs/figures/ranker_demand.png)
+
+*Demand@5 from the table above. The axis starts at 0.30, so differences look larger than they are: pairwise, listwise and DCNv2 sit within 0.006 of each other.*
+
+![Quality against training time](docs/figures/ranker_tradeoff.png)
+
+*Listwise gives the same quality as pairwise in 29 s instead of 69 s on this machine.*
+
 **What is DCNv2?** *Deep & Cross Network v2* — the neural challenger to the gradient-boosted
 trees, written in **Python / PyTorch** (`recsys/eval/dcn.py`). It is a **Stage-2 re-ranker**: it
 does **not** retrieve or generate candidates (Stage 1 does that) — it only re-scores the ~100
