@@ -244,10 +244,24 @@ Candidates pooled from six retrieval sources, re-ranked with ~40 features per (u
 
 | Ranker (loss) | Demand@5 | NDCG@5 | % of best | Cold-start demand | Train |
 |---|---|---|---|---|---|
-| LightGBM pairwise (LambdaRank) | 0.402 | 0.258 | 73% | 0.075 | 69 s |
-| LightGBM listwise (rank_xendcg) | 0.397 | 0.257 | 73% | 0.071 | **29 s** |
-| DCNv2 (neural) | 0.396 | 0.234 | 72% | 0.063 | 100 s |
-| LightGBM pointwise (logloss) | 0.339 | 0.195 | 62% | 0.083 | 60 s |
+| LightGBM pairwise (LambdaRank) | **0.279** | 0.260 | 79% | 0.034 | 212 s |
+| LightGBM listwise (rank_xendcg) | 0.275 | 0.253 | 78% | 0.032 | **73 s** |
+| DCNv2 (neural) | 0.253 | 0.214 | 72% | 0.020 | 107 s |
+| LightGBM pointwise (logloss) | 0.215 | 0.190 | 61% | 0.029 | 101 s |
+| *Buy-again alone, same requests* | *0.272* | *0.254* | *77%* | *0.015* | *–* |
+
+Reproduce without an API key (free TF-IDF dish vectors, two-core machine, training times vary):
+
+```
+python -m recsys.embed --backend tfidf
+python -m recsys.eval.rank_runner --sample 3000 --content-backend tfidf
+```
+
+> **Correction, 31 December 2026.** Earlier versions reported 0.40 for the pipeline and a 48% lead
+> over buy-again. The pipeline had been scored only against its own ~100 pooled candidates, while the
+> single retrievers were scored against all ~1,200 available dishes. That inflated the pipeline. Both
+> now use every available dish, and a test guards it. An illustrated write-up is at
+> https://hallaai.github.io/hallaai/food-recommender/
 
 ![Pipeline: six retrieval sources, about 100 candidates, LightGBM re-ranking, top 5](docs/figures/pipeline.png)
 
@@ -255,11 +269,11 @@ Candidates pooled from six retrieval sources, re-ranked with ~40 features per (u
 
 ![Demand@5 by ranker](docs/figures/ranker_demand.png)
 
-*Demand@5 from the table above. The axis starts at 0.30, so differences look larger than they are: pairwise, listwise and DCNv2 sit within 0.006 of each other.*
+*Demand@5 from the table above, scored on every available dish. The dashed line is buy-again alone on the same requests.*
 
 ![Quality against training time](docs/figures/ranker_tradeoff.png)
 
-*Listwise gives the same quality as pairwise in 29 s instead of 69 s on this machine.*
+*Listwise is 0.005 behind pairwise and trains in 73 s instead of 212 s on this machine. The axis starts at 0.20.*
 
 **What is DCNv2?** *Deep & Cross Network v2* — the neural challenger to the gradient-boosted
 trees, written in **Python / PyTorch** (`recsys/eval/dcn.py`). It is a **Stage-2 re-ranker**: it
@@ -277,24 +291,24 @@ through **two parallel branches** concatenated into one prediction head:
 It is trained like-for-like with the pointwise ranker: the same ~40 tabular features and the same
 binary label (ordered = 1), `BCEWithLogitsLoss` with `pos_weight` for class imbalance, Adam, 8
 epochs, CPU. The point of including it is to answer honestly — *do a neural model's learned
-interactions beat trees on these tabular ranking features?* Here they do not (0.396 vs 0.402) at
-3.4× the training cost, which is itself a useful, reportable result.
+interactions beat trees on these tabular ranking features?* Here they do not (0.253 vs 0.279),
+which is itself a useful, reportable result.
 
 > **Local results deck:** [`webapp/docs/results-presentation.html`](webapp/docs/results-presentation.html)
 > is a self-contained slide deck of these results (retrieval, the pipeline, DCNv2 vs LightGBM, ANN,
 > scaling). Open it offline in any browser — numbers are inlined from `artifacts/*.json`.
 
 **Business findings (do you even need the complex pipeline?):**
-- **The fused pipeline (0.40) beats the best single retriever (buy-again 0.27) by ~48%.** Pooling +
-  ranking genuinely wins. The ranker's top features mix hard and soft signals: `distance_km`,
-  `retr_content` (embedding score), `retr_geo_pop`, `retr_als`, price and recency — side by side.
-- **DCNv2 does not beat LightGBM** (0.396 vs 0.402) and costs 3.4x more to train. On tabular
-  ranking features, gradient-boosted trees win — so the neural ranker is not worth it here.
-- **Listwise (rank_xendcg) is the one to ship:** tied with pairwise on quality, trains in half the time.
-- **But the baseline is strong:** buy-again alone reaches 77% of best for the ~75% of users who have
-  history. The pipeline earns its cost mainly on the **25% cold-start users** (1,505 of 6,000) and on
-  discovery/travellers, where buy-again scores ~0. Whether that segment justifies the complexity is
-  the real decision — the lab quantifies both sides.
+- **The fused pipeline only just beats buy-again:** 0.279 against 0.272 on the same requests. For the
+  pairwise ranker the gap is +0.007 (95% interval +0.004 to +0.010). For listwise it is +0.002, which
+  is within the noise.
+- **Pairwise is the best ranker, listwise the cheapest good one.** Pairwise leads listwise by 0.005
+  (interval +0.003 to +0.007) and takes about three times as long to train. The live app serves listwise.
+- **DCNv2 does not beat LightGBM:** 0.253 against 0.279, a gap of 0.027 (interval +0.022 to +0.032).
+- **Cold start is not solved.** For users with no history the pipeline reaches 0.034, no better than
+  geo + time popularity at 0.039 (151 requests, difference within the noise). The best possible is 0.137.
+- **So start simple.** Buy-again for users with history and geo + time popularity for new ones cover
+  most of the value. The ranker's gain is small and comes mainly from dishes new to the user.
 
 Of the 6,000 users, before the test month: **1,505 (25%) have no history**, 801 have 1-3 orders,
 1,726 have 4-15, 1,968 have 16+. The data holds 95,681 orders and 1.5M feed impressions.

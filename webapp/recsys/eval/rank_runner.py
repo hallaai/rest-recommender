@@ -33,9 +33,10 @@ MAX_PER_RESTAURANT = 2
 RETRIEVER_NAMES = ["buy_again", "als", "item_item", "content_gemini", "popularity", "geo_time_pop"]
 
 
-def make_retrievers():
+def make_retrievers(content_backend: str = "gemini"):
+    """`content_backend` picks the dish vectors; the source keeps one name so features line up."""
     return {"buy_again": BuyAgain(), "als": ALS(), "item_item": ItemItem(),
-            "content_gemini": Content("gemini"), "popularity": Popularity(), "geo_time_pop": GeoTimePopularity()}
+            "content_gemini": Content(content_backend), "popularity": Popularity(), "geo_time_pop": GeoTimePopularity()}
 
 
 def pool_candidates(retr_scores: dict[str, np.ndarray], cand: np.ndarray, k: int) -> np.ndarray:
@@ -74,11 +75,14 @@ def eval_pipeline(data, oracle, fb, requests, cands, retrievers, ranker, pop_pct
         scores = ranker.score(X)
         order = np.argsort(-scores, kind="stable")
         picks = apply_rules(data, pc, order, K)
-        evals.append(_eval(data, oracle, pop_pctile, req, pc, picks))
+        # Score against every available dish, as runner.py does for the single retrievers. Scoring
+        # against the pool alone would renormalise the probabilities and inflate demand.
+        evals.append(_eval(data, oracle, pop_pctile, req, cand, pooled[picks], pooled))
     return evals
 
 
-def _eval(data, oracle, pop_pctile, req, cand, picks) -> RequestEval:
+def _eval(data, oracle, pop_pctile, req, cand, picks, pooled) -> RequestEval:
+    """`cand` is every available dish; `picks` and `pooled` index into it."""
     probs = oracle.choice_probs(req, cand)
     topk = cand[picks]
     r = int(np.flatnonzero(topk == req.target)[0]) + 1 if req.target in topk else 0
@@ -87,9 +91,9 @@ def _eval(data, oracle, pop_pctile, req, cand, picks) -> RequestEval:
     hist = data.history(req.user, req.day).items
     return RequestEval(
         user=req.user, hit=float(req.target in topk), ndcg=ndcg_at_k(r), rr=1.0 / r if r else 0.0,
-        recall100=float(req.target in cand), rest_hit=float(req.target_rest in data.item_rest[topk]),
+        recall100=float(req.target in cand[pooled]), rest_hit=float(req.target_rest in data.item_rest[topk]),
         demand=float(probs[picks].sum()), best_demand=float(best[:K].sum()),
-        revenue=float((probs[picks] * price[topk]).sum()), best_revenue=float((best[:K] * 0).sum()),
+        revenue=float((probs[picks] * price[topk]).sum()), best_revenue=float(np.sort(probs * price[cand])[::-1][:K].sum()),
         is_reorder=float(np.isin(topk[0], hist)) if len(topk) else 0.0,
         n_rest_top5=float(len(np.unique(data.item_rest[topk]))),
         n_cuisine_top5=float(len(np.unique(data.item_cuisine[topk]))),
@@ -102,6 +106,8 @@ def main() -> None:
     ap.add_argument("--sample", type=int)
     ap.add_argument("--train-sample", type=int, default=6000)
     ap.add_argument("--rankers", nargs="+", default=["pointwise", "pairwise", "listwise", "dcnv2"])
+    ap.add_argument("--content-backend", choices=["gemini", "bge", "tfidf"], default="gemini",
+                    help="dish vectors for the content retriever; tfidf needs no API key")
     ap.add_argument("--out", type=Path, default=ARTIFACT_DIR / "ranking.json")
     ap.add_argument("--data", type=Path, default=DATA_DIR)
     args = ap.parse_args()
@@ -113,7 +119,7 @@ def main() -> None:
 
     # Retrievers fit on train only (May-Aug), so September is clean for the ranker.
     log.info("Fitting retrievers on May-Aug ...")
-    retrievers = make_retrievers()
+    retrievers = make_retrievers(args.content_backend)
     for rec in retrievers.values():
         rec.fit(FitContext(data=data, cutoff_day=TRAIN_END_DAY))
     fb.set_popularity(TRAIN_END_DAY)
@@ -149,7 +155,7 @@ def main() -> None:
         evals = eval_pipeline(data, oracle, fb, te_reqs, te_cands, retrievers, rk, pop_pctile)
         lat = (time.perf_counter() - t0) / max(len(te_reqs), 1) * 1000
         row = {"name": f"pipeline_{name}", "ranker": name,
-               "metrics": {f: bootstrap_ci(evals, f) for f in ("demand", "hit", "ndcg", "rr", "rest_hit")},
+               "metrics": {f: bootstrap_ci(evals, f) for f in ("demand", "hit", "ndcg", "rr", "rest_hit", "recall100")},
                "pct_of_best": pct_of_best(evals), "revenue_per_1000": revenue_per_1000(evals),
                "cold_demand": bootstrap_ci([e for e, r in zip(evals, te_reqs)
                                             if data.history(r.user, r.day).n == 0], "demand"),
@@ -162,6 +168,7 @@ def main() -> None:
                  row["cold_demand"]["mean"], rk.train_seconds)
 
     out = {"generated_at": time.strftime("%Y-%m-%dT%H:%M:%S"), "n_test": len(te_reqs),
+           "content_backend": args.content_backend, "scored_on": "all_available_dishes",
            "n_train_rows": len(train.y), "features": FEATURE_NAMES, "pipelines": rows}
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(out, indent=2), encoding="utf-8")
