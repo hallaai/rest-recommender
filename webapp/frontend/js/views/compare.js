@@ -13,7 +13,7 @@ const METRIC_HELP = {
     "Demand@5 — the headline metric",
     "The expected share of demand the 5 shown dishes capture:",
     "the user's true probability of ordering each of the 5, summed.",
-    "0.40 = the top 5 win ~40% of the realistically winnable orders.",
+    "0.28 = 28 of 100 orders are for one of the 5 dishes shown.",
     "Not precision/recall. Because this is a simulation, the true order",
     "probability of EVERY dish is known, so this uses all of them —",
     "far less noisy than hit-rate, which sees one observed order.",
@@ -51,8 +51,8 @@ const METRIC_HELP = {
   pct_best: [
     "% of best",
     "Demand@5 divided by the best achievable Demand@5 for each",
-    "request (the 5 highest-probability dishes). 73% = the model",
-    "captured 73% of the ceiling a perfect ranker could reach.",
+    "request (the 5 highest-probability dishes). 79% = the model",
+    "captured 79% of the ceiling a perfect ranker could reach.",
   ],
   cold_demand: [
     "Cold-start demand",

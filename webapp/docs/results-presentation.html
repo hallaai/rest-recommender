@@ -106,12 +106,12 @@
 
   <section class="slide" id="pipeline">
     <div class="kicker">Stage 2 — pool six sources, then re-rank</div>
-    <h2>Fusion beats any single method by ~48%</h2>
+    <h2>Fusion only just beats buy-again</h2>
     <div class="two">
       <div>
         <div class="grid" style="grid-template-columns:1fr 1fr">
-          <div class="tile"><div class="n" style="color:var(--good)">0.40</div><div class="l">fused pipeline demand@5</div></div>
-          <div class="tile"><div class="n">0.27</div><div class="l">best single retriever (buy-again)</div></div>
+          <div class="tile"><div class="n" style="color:var(--good)">0.279</div><div class="l">fused pipeline demand@5 (pairwise)</div></div>
+          <div class="tile"><div class="n">0.272</div><div class="l">buy-again alone, same requests</div></div>
         </div>
         <p class="muted" style="margin-top:14px">The ranker weighs hard and soft signals side by side:
           <code>distance_km</code>, <code>retr_content</code> (embedding score),
@@ -124,7 +124,9 @@
           <th class="num">Cold</th><th class="num">Train</th>
         </tr></thead><tbody></tbody></table>
         <p class="muted" style="font-size:.84rem;margin-top:8px">3,000 October requests.
-          <span class="pill good">listwise ships</span> tied on quality, half the train time.</p>
+          All scored on every available dish. An earlier
+          version scored the pipeline only on its own 100 candidates and showed 0.40.
+          <span class="pill good">listwise ships</span> 0.005 behind pairwise, a third of the train time.</p>
       </div>
     </div>
   </section>
@@ -220,17 +222,16 @@
           “<b>Deep &amp; Cross</b>”.</p>
         <div class="two" style="gap:10px;grid-template-columns:1fr 1fr;margin-top:8px">
           <div class="tile" style="text-align:center">
-            <div class="n"><span style="color:var(--bad)">0.396</span></div>
+            <div class="n"><span style="color:var(--bad)">0.253</span></div>
             <div class="l">DCNv2 demand@5</div>
           </div>
           <div class="tile" style="text-align:center">
-            <div class="n"><span style="color:var(--good)">0.402</span></div>
-            <div class="l">LightGBM — ships</div>
+            <div class="n"><span style="color:var(--good)">0.279</span></div>
+            <div class="l">LightGBM pairwise, best</div>
           </div>
         </div>
-        <p class="muted" style="font-size:.86rem;margin-top:10px"><b>The finding:</b> here the trees already
-          capture these crosses, so the neural model doesn’t pull ahead — at
-          <span class="pill warn">3.4× train cost</span>. A reportable negative result, not hidden.</p>
+        <p class="muted" style="font-size:.86rem;margin-top:10px"><b>The finding:</b> the neural model trails the
+          best trees by 0.027 on the same features. A reportable negative result, not hidden.</p>
       </div>
     </div>
 
@@ -306,13 +307,13 @@
     <div class="kicker">What to tell the business</div>
     <h2>Takeaways</h2>
     <ul class="lead">
-      <li><b>Fusion earns its keep</b> — +48% over the best single method, mostly on the 25% cold-start
-        users and travellers where simple methods score ~0.</li>
-      <li><b>Ship the listwise LightGBM</b> — tied on quality with pairwise, half the training time;
-        the neural ranker is not worth its 3.4× cost here.</li>
+      <li><b>Fusion adds little</b> — 0.279 against 0.272 for buy-again alone. The gain is real
+        (95% interval +0.004 to +0.010) but small, and comes mainly from dishes new to the user.</li>
+      <li><b>Ship the listwise LightGBM</b> — 0.005 behind pairwise at a third of the training time;
+        the neural ranker trails both.</li>
       <li><b>But the baseline is strong</b> — buy-again alone reaches 77% of best for users with history.
-        Whether the cold-start segment justifies the complexity is the real decision, and the lab
-        quantifies both sides.</li>
+        For new users the pipeline (0.034) is no better than plain local popularity (0.039),
+        so cold start is still open.</li>
       <li><b>Honest by construction</b> — true demand from a hidden simulator, confidence intervals,
         segment breakdowns, and a cost lens in USD per million recommendations.</li>
     </ul>
@@ -334,10 +335,10 @@ const DATA = {
     {name:"popularity",demand:0.063},{name:"random",demand:0.010}
   ],
   pipelines: [
-    {name:"LightGBM pairwise (LambdaRank)",demand:0.402,ndcg:0.258,cold:0.075,train:69,ship:false},
-    {name:"LightGBM listwise (rank_xendcg)",demand:0.397,ndcg:0.257,cold:0.071,train:29,ship:true},
-    {name:"DCNv2 (neural)",demand:0.396,ndcg:0.234,cold:0.063,train:100,ship:false},
-    {name:"LightGBM pointwise (logloss)",demand:0.339,ndcg:0.195,cold:0.083,train:60,ship:false}
+    {name:"LightGBM pairwise (LambdaRank)",demand:0.279,ndcg:0.260,cold:0.034,train:212,ship:false},
+    {name:"LightGBM listwise (rank_xendcg)",demand:0.275,ndcg:0.253,cold:0.032,train:73,ship:true},
+    {name:"DCNv2 (neural)",demand:0.253,ndcg:0.214,cold:0.020,train:107,ship:false},
+    {name:"LightGBM pointwise (logloss)",demand:0.215,ndcg:0.190,cold:0.029,train:101,ship:false}
   ],
   ann: [
     {name:"exact (scan)",recall:0.983,p95:782},{name:"HNSW ef_search=20",recall:0.907,p95:749},

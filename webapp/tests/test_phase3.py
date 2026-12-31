@@ -94,3 +94,37 @@ def test_ranker_trains_and_scores(ds):
     s = rk.score(train.X[:50])
     assert len(s) == 50 and np.isfinite(s).all()
     assert rk.feature_importance and sum(rk.feature_importance.values()) > 0
+
+
+def test_pipeline_demand_is_scored_on_every_available_dish(ds):
+    """The pipeline must share the single retrievers' yardstick: probabilities over all available
+    dishes, not renormalised over its own candidate pool (which inflates demand)."""
+    from recsys.data import TRAIN_END_DAY, TEST_END_DAY, VAL_END_DAY
+    from recsys.eval.base import FitContext
+    from recsys.eval.baselines import BuyAgain, Popularity
+    from recsys.eval.features import FeatureBuilder
+    from recsys.eval.metrics import K
+    from recsys.eval.oracle import TruthOracle
+    from recsys.eval.rank_runner import eval_pipeline
+    data, d = ds
+    oracle = TruthOracle(data, d)
+    retr = {"buy_again": BuyAgain(), "popularity": Popularity()}
+    for rec in retr.values():
+        rec.fit(FitContext(data, TRAIN_END_DAY))
+    fb = FeatureBuilder(data)
+    fb.set_popularity(TRAIN_END_DAY)
+    pairs = [(r, data.available_mains(r.lat, r.lon, r.hour))
+             for r in data.requests(VAL_END_DAY, TEST_END_DAY, sample=80, seed=0)]
+    pairs = [(r, c) for r, c in pairs if len(c) > 100]          # the pool must drop something
+    assert pairs
+
+    class FirstDish:
+        def score(self, X):
+            return -np.arange(len(X), dtype=float)
+
+    evals = eval_pipeline(data, oracle, fb, [r for r, _ in pairs], [c for _, c in pairs], retr,
+                          FirstDish(), np.zeros(data.n_items))
+    for (req, cand), e in zip(pairs, evals):
+        prob = dict(zip(cand.tolist(), oracle.choice_probs(req, cand)))
+        assert e.demand == pytest.approx(sum(prob[i] for i in e.top5), abs=1e-6)
+        assert e.best_demand == pytest.approx(sum(sorted(prob.values())[-K:]), abs=1e-6)

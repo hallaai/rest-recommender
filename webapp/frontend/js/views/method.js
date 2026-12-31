@@ -71,8 +71,8 @@ function streamsCard() {
 
   c.append(h("h3", { style: "margin-top:14px" }, "Ranking — the one reranker that fuses everything"),
     p("There is not a reranker per stream. The ~100 pooled candidates go to a single ranking model — LightGBM with a " +
-      "listwise loss (rank_xendcg) is the one we serve; pairwise LambdaRank and a DCNv2 neural net were tested and do " +
-      "not beat it. It scores each (user, dish) pair on ~35 features at once, so every stream becomes a few input columns:"),
+      "listwise loss (rank_xendcg) is the one we serve; pairwise LambdaRank scores slightly higher " +
+      "(0.279 vs 0.275) but trains three times slower, and a DCNv2 neural net scores lower. It scores each (user, dish) pair on ~35 features at once, so every stream becomes a few input columns:"),
     h("ul", { class: "lead" },
       [["Each stream's score", "the vector cosine and every non-vector score are columns the ranker weighs"],
        ["Hard features", "distance, delivery fee, prep time — a perfect text match 8 km away is ranked down"],
@@ -91,10 +91,10 @@ function streamsCard() {
       ["best vector stream (Gemini content)", "0.231"],
       ["ALS", "0.200"],
       ["geo + time popularity (cold-start safe)", "0.065"],
-      ["the FUSED ranker — what ships", "0.402  (+48% over the best single)"],
-      ["— of which, new users with no history", "0.075  (every history stream ≈ 0 here)"]]),
-    h("p", { class: "note" }, "The fusion is worth ~48% more captured demand than any single stream, and it is the only " +
-      "thing that gives a cold-start user a real list. That gap is the whole argument for the two-stage design."));
+      ["the FUSED ranker, listwise (what ships)", "0.275  (buy-again on the same requests: 0.272)"],
+      ["— of which, new users with no history", "0.032  (local popularity: 0.039)"]]),
+    h("p", { class: "note" }, "The fusion is about level with buy-again overall. Its edge is on dishes that are new to " +
+      "the user. For users with no history, plain local popularity does as well."));
   return c;
 }
 
@@ -112,9 +112,9 @@ function conversionCard() {
       ["Users with no history (cold)", "25%", "1,505 of 6,000 have no orders before the test month — the hard case"],
     ].map(([a, b, d2]) => h("tr", {},
       h("td", {}, h("b", {}, a)), h("td", { class: "num" }, b), h("td", { class: "small" }, d2)))))));
-  c.append(h("p", { class: "note" }, "So a single top-5 feed is one 62%-likely purchase of ~2 items. “Demand@5 = 0.40” " +
-    "for the fused pipeline means that, averaged over all requests, the five shown capture about 40% of the order " +
-    "probability the best possible five could — the lever the whole system pulls on."));
+  c.append(h("p", { class: "note" }, "So a single top-5 feed is one 62%-likely purchase of ~2 items. “Demand@5 = 0.275” " +
+    "for the fused pipeline means that, averaged over all requests, about 27 in 100 orders are for one of the five " +
+    "shown. The best possible five would reach 35."));
   return c;
 }
 
